@@ -12,7 +12,7 @@ function summarizeNonJsonBody(status: number, rawText: string, fallback: string)
     .trim();
 
   if (status === 413) {
-    return "Request payload is too large for the server gateway (HTTP 413). Please try again with chunked upload or a smaller file.";
+    return "Upload chunk was rejected as too large by the server gateway (HTTP 413). Please try again.";
   }
   if (status === 502 || status === 503 || status === 504) {
     return `Server is temporarily busy or restarting (HTTP ${status}). Please wait a moment and try again.`;
@@ -39,36 +39,32 @@ export async function parseApiJson<T = Record<string, unknown>>(
     trimmed.startsWith("{") ||
     trimmed.startsWith("[");
 
-  if (looksLikeJson && trimmed) {
-    try {
-      const parsed = JSON.parse(trimmed) as T & ApiErrorShape;
-      if (!res.ok) {
-        const msg =
-          (typeof parsed === "object" && parsed !== null && (parsed.error || parsed.message)) ||
-          `${fallbackError} (HTTP ${res.status})`;
-        throw new Error(String(msg));
-      }
-      return parsed;
-    } catch (err) {
-      if (err instanceof Error && !err.message.includes("JSON")) {
-        throw err;
-      }
-      throw new Error(summarizeNonJsonBody(res.status, rawText, fallbackError));
-    }
-  }
-
-  if (!res.ok) {
+  if (!looksLikeJson || !trimmed) {
     throw new Error(summarizeNonJsonBody(res.status, rawText, fallbackError));
   }
 
-  throw new Error(summarizeNonJsonBody(res.status, rawText, fallbackError));
+  let parsed: T & ApiErrorShape;
+  try {
+    parsed = JSON.parse(trimmed) as T & ApiErrorShape;
+  } catch {
+    throw new Error(summarizeNonJsonBody(res.status, rawText, fallbackError));
+  }
+
+  if (!res.ok) {
+    const msg =
+      (typeof parsed === "object" && parsed !== null && (parsed.error || parsed.message)) ||
+      `${fallbackError} (HTTP ${res.status})`;
+    throw new Error(String(msg));
+  }
+
+  return parsed;
 }
 
 export async function fetchApiJson<T = Record<string, unknown>>(
   input: RequestInfo | URL,
   init: RequestInit | undefined,
   fallbackError: string,
-  retries = 1
+  retries = 2
 ): Promise<T> {
   let lastErr: unknown;
   for (let attempt = 0; attempt <= retries; attempt++) {
@@ -76,14 +72,14 @@ export async function fetchApiJson<T = Record<string, unknown>>(
       const res = await fetch(input, init);
       const isTransientGateway = res.status === 502 || res.status === 503 || res.status === 504;
       if (isTransientGateway && attempt < retries) {
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
       return await parseApiJson<T>(res, fallbackError);
     } catch (err) {
       lastErr = err;
       if (attempt < retries && err instanceof TypeError) {
-        await new Promise((r) => setTimeout(r, 900 * (attempt + 1)));
+        await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
         continue;
       }
       throw err;

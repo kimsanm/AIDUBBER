@@ -53,6 +53,10 @@ export const UI_COPY: Record<
     glossaryPreviewVoice: string;
     glossaryNoSuggestions: string;
     glossaryAddedCount: string;
+    cueRateLabel: string;
+    cuePitchLabel: string;
+    cueResetCadence: string;
+    cueAuditionTitle: string;
     applyRemix: string;
     emptyCuesTitle: string;
     emptyCuesBody: string;
@@ -187,6 +191,10 @@ export const UI_COPY: Record<
     glossaryPreviewVoice: "ស្តាប់សាកល្បងសំឡេង",
     glossaryNoSuggestions: "AI រកមិនឃើញឈ្មោះម៉ាក ឬអក្សរកាត់ថ្មីបន្ថែមនៅក្នុងអត្ថបទ SRT ទេ។",
     glossaryAddedCount: "បានបន្ថែមការណែនាំពី AI",
+    cueRateLabel: "ល្បឿន",
+    cuePitchLabel: "កម្រិតសំឡេង",
+    cueResetCadence: "លំនាំដើម",
+    cueAuditionTitle: "ស្តាប់សាកល្បងសំឡេងឃ្លានេះ",
     applyRemix: "បង្កើត MP4 ឡើងវិញ",
     emptyCuesTitle: "មិនទាន់មានទិន្នន័យចំណងជើងរង (SRT)",
     emptyCuesBody: "សូមនាំចូលវីដេអូ រួចចុចប៊ូតុង «ចាប់ផ្តើម» ដើម្បីទាញយកអត្ថបទ និងបញ្ចូលសំឡេងថ្មីដោយស្វ័យប្រវត្តិ។",
@@ -320,6 +328,10 @@ export const UI_COPY: Record<
     glossaryPreviewVoice: "Preview pronunciation",
     glossaryNoSuggestions: "No additional brand names or acronyms detected in the current subtitles.",
     glossaryAddedCount: "AI added suggestions",
+    cueRateLabel: "Rate",
+    cuePitchLabel: "Pitch",
+    cueResetCadence: "Default",
+    cueAuditionTitle: "Preview cue voice with current cadence",
     applyRemix: "Re-Render MP4",
     emptyCuesTitle: "No subtitle cues extracted yet",
     emptyCuesBody: "Import a video and click Start to extract SRT dialogue, translate, and synthesize timing-synced dubbing automatically.",

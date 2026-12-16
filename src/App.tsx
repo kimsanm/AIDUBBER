@@ -178,7 +178,7 @@ export default function App() {
     setCurrentTimeMs(0);
 
     try {
-      const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB chunks stay safely below Cloud Run's 32 MB request limit
+      const CHUNK_SIZE = Math.floor(1.5 * 1024 * 1024); // 1.5 MB FormData chunks pass all reverse proxies cleanly
 
       if (file.size <= CHUNK_SIZE) {
         const formData = new FormData();
@@ -205,17 +205,17 @@ export default function App() {
         for (let i = 0; i < totalChunks; i++) {
           const start = i * CHUNK_SIZE;
           const end = Math.min(file.size, start + CHUNK_SIZE);
-          const chunk = file.slice(start, end);
+          const chunkForm = new FormData();
+          chunkForm.append("chunk", file.slice(start, end), `chunk_${i}.bin`);
 
           await fetchApiJson<{ ok: boolean }>(
             `/api/dub/upload/chunk/${initData.videoId}?index=${i}`,
             {
               method: "POST",
-              headers: { "Content-Type": "application/octet-stream" },
-              body: chunk,
+              body: chunkForm,
             },
             `Failed to upload video chunk ${i + 1} of ${totalChunks}.`,
-            2
+            3
           );
           setUploadProgress(Math.min(95, Math.round(((i + 1) / totalChunks) * 95)));
         }
@@ -343,6 +343,15 @@ export default function App() {
     setCues((prev) =>
       prev.map((c) => (c.index === index ? { ...c, translatedText: newTranslatedText } : c))
     );
+  };
+
+  const handleUpdateCueProsody = (
+    index: number,
+    patch: Partial<
+      Pick<SubtitleCue, "speechRate" | "voicePitch" | "actualSpeechMs" | "tempoApplied" | "audioReady">
+    >
+  ) => {
+    setCues((prev) => prev.map((c) => (c.index === index ? { ...c, ...patch } : c)));
   };
 
   const handleUpdateCueTiming = (index: number, startMs: number, endMs: number) => {
@@ -832,6 +841,7 @@ export default function App() {
               settings={settings}
               isBusy={Boolean(isRunning)}
               onUpdateCueText={handleUpdateCueText}
+              onUpdateCueProsody={handleUpdateCueProsody}
               onUpdateGlossary={handleUpdateGlossary}
               onSeek={handleSeek}
               onApplyRemix={handleApplyRemix}

@@ -70,6 +70,8 @@ export interface SubtitleCue {
   endTime: string;
   originalText: string;
   translatedText: string;
+  speechRate?: number; // per-cue override (0.60 to 1.60)
+  voicePitch?: number; // per-cue override (-6 to +6 semitones)
   actualSpeechMs?: number;
   tempoApplied?: number;
   audioReady?: boolean;

@@ -1062,6 +1062,15 @@ export async function synthesizeAndAlignCue(
     return { wavPath: syncedWavPath, actualSpeechMs: 300, tempoApplied: 1.0 };
   }
 
+  const effectiveSpeechRate = Math.max(
+    0.6,
+    Math.min(1.6, Number(cue.speechRate ?? settings.speechRate ?? 1.0))
+  );
+  const effectiveVoicePitch = Math.max(
+    -6,
+    Math.min(6, Number(cue.voicePitch ?? settings.voicePitch ?? 0))
+  );
+
   let usedNativeRate = false;
 
   if (settings.ttsEngine === "gemini_tts") {
@@ -1073,7 +1082,7 @@ export async function synthesizeAndAlignCue(
       // Fallback automatically to zero-key Edge neural TTS if Gemini TTS hits an error
       rawAudioPath = `${rawPathBase}.mp3`;
       try {
-        await synthesizeWithEdgeTTS(text, settings.voiceId, settings.speechRate, rawAudioPath, signal);
+        await synthesizeWithEdgeTTS(text, settings.voiceId, effectiveSpeechRate, rawAudioPath, signal);
         usedNativeRate = true;
       } catch {
         await synthesizeWithGoogleFreeTTS(text, settings.targetLanguage, rawAudioPath, signal);
@@ -1082,7 +1091,7 @@ export async function synthesizeAndAlignCue(
   } else {
     // Zero-API-key Automatic Neural TTS (Edge Neural -> Google Free TTS fallback)
     try {
-      await synthesizeWithEdgeTTS(text, settings.voiceId, settings.speechRate, rawAudioPath, signal);
+      await synthesizeWithEdgeTTS(text, settings.voiceId, effectiveSpeechRate, rawAudioPath, signal);
       usedNativeRate = true;
     } catch (err) {
       if (signal?.aborted) throw err;
@@ -1116,21 +1125,19 @@ export async function synthesizeAndAlignCue(
   const filterChain: string[] = [];
 
   // Apply pitch shift via sample-rate scaling + duration compensation (works across all TTS engines)
-  const pitchSt = Math.max(-6, Math.min(6, Number(settings.voicePitch ?? 0)));
-  if (Math.abs(pitchSt) >= 0.25) {
-    const pitchFactor = Math.pow(2, pitchSt / 12);
+  if (Math.abs(effectiveVoicePitch) >= 0.25) {
+    const pitchFactor = Math.pow(2, effectiveVoicePitch / 12);
     const compensateTempo = (1 / pitchFactor).toFixed(4);
     filterChain.push(`asetrate=${Math.round(44100 * pitchFactor)}`, "aresample=44100", `atempo=${compensateTempo}`);
   }
 
   // Apply base speechRate via FFmpeg atempo if the active engine didn't apply it natively
-  const baseRate = Math.max(0.75, Math.min(1.4, Number(settings.speechRate ?? 1.0)));
-  if (!usedNativeRate && Math.abs(baseRate - 1.0) >= 0.02) {
-    filterChain.push(`atempo=${baseRate.toFixed(3)}`);
+  if (!usedNativeRate && Math.abs(effectiveSpeechRate - 1.0) >= 0.02) {
+    filterChain.push(`atempo=${effectiveSpeechRate.toFixed(3)}`);
   }
 
   const rawDurationMs = await probeAudioDurationMs(trimmedPath);
-  const effectiveRawMs = !usedNativeRate ? Math.round(rawDurationMs / baseRate) : rawDurationMs;
+  const effectiveRawMs = !usedNativeRate ? Math.round(rawDurationMs / effectiveSpeechRate) : rawDurationMs;
   const cueWindowMs = Math.max(500, cue.endMs - cue.startMs);
   const maxAllowedMs =
     nextCueStartMs !== null ? Math.max(cueWindowMs, nextCueStartMs - cue.startMs - 80) : cueWindowMs + 400;

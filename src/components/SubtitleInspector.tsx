@@ -14,6 +14,7 @@ import {
   BookA,
   ArrowRight,
   AlertCircle,
+  RotateCcw,
 } from "lucide-react";
 import type {
   DubbingSettings,
@@ -36,6 +37,10 @@ interface SubtitleInspectorProps {
   settings: DubbingSettings;
   isBusy: boolean;
   onUpdateCueText: (index: number, newTranslatedText: string) => void;
+  onUpdateCueProsody: (
+    index: number,
+    patch: Partial<Pick<SubtitleCue, "speechRate" | "voicePitch" | "actualSpeechMs" | "tempoApplied" | "audioReady">>
+  ) => void;
   onUpdateGlossary: (next: PronunciationEntry[]) => void;
   onSeek: (ms: number) => void;
   onApplyRemix: () => void;
@@ -86,6 +91,7 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
   settings,
   isBusy,
   onUpdateCueText,
+  onUpdateCueProsody,
   onUpdateGlossary,
   onSeek,
   onApplyRemix,
@@ -96,6 +102,8 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
   const [copied, setCopied] = useState(false);
   const [hasEdits, setHasEdits] = useState(false);
   const [playingCueIdx, setPlayingCueIdx] = useState<number | null>(null);
+  const [synthesizingCueIdx, setSynthesizingCueIdx] = useState<number | null>(null);
+  const [dirtyCues, setDirtyCues] = useState<Record<number, boolean>>({});
 
   // Glossary form & AI state
   const [termInput, setTermInput] = useState("");
@@ -161,13 +169,66 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
 
   const handleTextEdit = (index: number, val: string) => {
     setHasEdits(true);
+    setDirtyCues((prev) => ({ ...prev, [index]: true }));
     onUpdateCueText(index, val);
   };
 
-  const handlePlayCueAudio = (cueIndex: number) => {
+  const handleCueCadenceChange = (
+    index: number,
+    patch: { speechRate?: number; voicePitch?: number }
+  ) => {
+    setHasEdits(true);
+    setDirtyCues((prev) => ({ ...prev, [index]: true }));
+    onUpdateCueProsody(index, patch);
+  };
+
+  const handlePlayCueAudio = async (cue: SubtitleCue, nextCueStartMs: number | null) => {
     if (!videoId) return;
-    setPlayingCueIdx(cueIndex);
-    const audio = new Audio(`/api/dub/cue-audio/${videoId}/${cueIndex}?t=${Date.now()}`);
+
+    previewAudioRef.current?.pause();
+
+    const needsResynth = Boolean(dirtyCues[cue.index]) || !cue.audioReady;
+    let audioUrl = `/api/dub/cue-audio/${videoId}/${cue.index}?t=${Date.now()}`;
+
+    if (needsResynth) {
+      setSynthesizingCueIdx(cue.index);
+      try {
+        const data = await fetchApiJson<{
+          audioUrl: string;
+          actualSpeechMs: number;
+          tempoApplied: number;
+        }>(
+          "/api/dub/cue-preview",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              videoId,
+              cue,
+              nextCueStartMs,
+              settings,
+            }),
+          },
+          "Failed to synthesize cue preview."
+        );
+        audioUrl = data.audioUrl;
+        setDirtyCues((prev) => ({ ...prev, [cue.index]: false }));
+        onUpdateCueProsody(cue.index, {
+          actualSpeechMs: data.actualSpeechMs,
+          tempoApplied: data.tempoApplied,
+          audioReady: true,
+        });
+      } catch {
+        setSynthesizingCueIdx(null);
+        return;
+      } finally {
+        setSynthesizingCueIdx(null);
+      }
+    }
+
+    setPlayingCueIdx(cue.index);
+    const audio = new Audio(audioUrl);
+    previewAudioRef.current = audio;
     audio.onended = () => setPlayingCueIdx(null);
     audio.onerror = () => setPlayingCueIdx(null);
     audio.play().catch(() => setPlayingCueIdx(null));
@@ -797,8 +858,18 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
         </div>
       ) : activeTab === "cues" ? (
         <div className="flex-1 overflow-y-auto divide-y divide-slate-800/70">
-          {cues.map((cue) => {
+          {cues.map((cue, idx) => {
             const isActive = currentTimeMs >= cue.startMs && currentTimeMs <= cue.endMs;
+            const nextCueStartMs = idx + 1 < cues.length ? cues[idx + 1].startMs : null;
+            const cueRate = cue.speechRate ?? settings.speechRate;
+            const cuePitch = cue.voicePitch ?? settings.voicePitch;
+            const hasCustomRate =
+              cue.speechRate !== undefined && Math.abs(cue.speechRate - settings.speechRate) >= 0.01;
+            const hasCustomPitch =
+              cue.voicePitch !== undefined && Math.abs(cue.voicePitch - settings.voicePitch) >= 0.1;
+            const hasCustomCadence = hasCustomRate || hasCustomPitch;
+            const isCueSynth = synthesizingCueIdx === cue.index;
+
             return (
               <div
                 key={cue.index}
@@ -824,18 +895,23 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
                         {cue.tempoApplied.toFixed(2)}x sync
                       </span>
                     )}
-                    {cue.audioReady && (
+                    {(cue.audioReady || Boolean(videoId)) && (
                       <button
                         type="button"
-                        onClick={() => handlePlayCueAudio(cue.index)}
-                        className={`p-1.5 rounded-md border transition-colors ${
-                          playingCueIdx === cue.index
+                        disabled={isCueSynth || isBusy}
+                        onClick={() => handlePlayCueAudio(cue, nextCueStartMs)}
+                        className={`p-1.5 rounded-md border transition-colors disabled:opacity-50 ${
+                          playingCueIdx === cue.index || isCueSynth
                             ? "bg-blue-600 border-blue-500 text-white"
                             : "bg-[#0B0E14] border-slate-700 text-slate-300 hover:text-white hover:border-slate-500"
                         }`}
-                        title="Preview dubbed cue voice"
+                        title={t.cueAuditionTitle}
                       >
-                        <Play className="w-3 h-3" />
+                        {isCueSynth ? (
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                        ) : (
+                          <Play className="w-3 h-3" />
+                        )}
                       </button>
                     )}
                   </div>
@@ -854,6 +930,80 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
                   placeholder="Translating..."
                   className="w-full px-3 py-2 text-sm text-slate-100 bg-[#0B0E14] border border-slate-800 focus:border-blue-500 rounded-lg focus:outline-none resize-none leading-relaxed"
                 />
+
+                {/* Per-Cue Cadence Sliders: Speaking Rate & Pitch */}
+                <div className="mt-2.5 px-3 py-2 rounded-lg bg-[#0B0E14]/70 border border-slate-800/80 flex flex-col sm:flex-row sm:items-center gap-2.5">
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">{t.cueRateLabel}</span>
+                      <span
+                        className={`font-mono tabular-nums ${
+                          hasCustomRate ? "text-blue-400 font-medium" : "text-slate-400"
+                        }`}
+                      >
+                        {cueRate.toFixed(2)}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`Cue #${cue.index} ${t.cueRateLabel}`}
+                      disabled={isBusy}
+                      min={0.6}
+                      max={1.6}
+                      step={0.05}
+                      value={cueRate}
+                      onChange={(e) =>
+                        handleCueCadenceChange(cue.index, { speechRate: Number(e.target.value) })
+                      }
+                      className="w-full h-1 accent-blue-500 cursor-pointer disabled:opacity-50"
+                    />
+                  </div>
+
+                  <div className="hidden sm:block w-px h-6 bg-slate-800 shrink-0" />
+
+                  <div className="flex-1 min-w-0 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="text-slate-400">{t.cuePitchLabel}</span>
+                      <span
+                        className={`font-mono tabular-nums ${
+                          hasCustomPitch ? "text-emerald-400 font-medium" : "text-slate-400"
+                        }`}
+                      >
+                        {cuePitch > 0 ? `+${cuePitch.toFixed(1)}` : cuePitch.toFixed(1)} st
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      aria-label={`Cue #${cue.index} ${t.cuePitchLabel}`}
+                      disabled={isBusy}
+                      min={-6}
+                      max={6}
+                      step={0.5}
+                      value={cuePitch}
+                      onChange={(e) =>
+                        handleCueCadenceChange(cue.index, { voicePitch: Number(e.target.value) })
+                      }
+                      className="w-full h-1 accent-emerald-500 cursor-pointer disabled:opacity-50"
+                    />
+                  </div>
+
+                  {hasCustomCadence && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() =>
+                        handleCueCadenceChange(cue.index, {
+                          speechRate: undefined,
+                          voicePitch: undefined,
+                        })
+                      }
+                      title={t.cueResetCadence}
+                      className="self-end sm:self-center p-1 text-slate-400 hover:text-slate-100 rounded transition-colors shrink-0"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
               </div>
             );
           })}
@@ -924,6 +1074,7 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
                 <th className="py-2 px-2 font-medium">Window</th>
                 <th className="py-2 px-2 font-medium text-right">Slot</th>
                 <th className="py-2 px-2 font-medium text-right">TTS Audio</th>
+                <th className="py-2 px-2 font-medium text-right">{t.cueRateLabel} / {t.cuePitchLabel}</th>
                 <th className="py-2 pl-2 font-medium text-right">Tempo</th>
               </tr>
             </thead>
@@ -933,6 +1084,8 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
                 const actualSec = cue.actualSpeechMs
                   ? (cue.actualSpeechMs / 1000).toFixed(2)
                   : "—";
+                const r = cue.speechRate ?? settings.speechRate;
+                const p = cue.voicePitch ?? settings.voicePitch;
                 return (
                   <tr
                     key={cue.index}
@@ -944,6 +1097,9 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
                     <td className="py-2.5 px-2 text-right">{slotSec}s</td>
                     <td className="py-2.5 px-2 text-right">
                       {actualSec === "—" ? "—" : `${actualSec}s`}
+                    </td>
+                    <td className="py-2.5 px-2 text-right text-slate-400">
+                      {r.toFixed(2)}x / {p > 0 ? `+${p.toFixed(1)}` : p.toFixed(1)}st
                     </td>
                     <td className="py-2.5 pl-2 text-right text-blue-400">
                       {cue.tempoApplied ? `${cue.tempoApplied.toFixed(2)}x` : "1.00x"}

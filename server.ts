@@ -136,25 +136,39 @@ app.post("/api/dub/upload/init", (req: Request, res: Response) => {
   }
 });
 
+const chunkUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024 },
+});
+
 app.post(
   "/api/dub/upload/chunk/:videoId",
-  express.raw({ type: "application/octet-stream", limit: "12mb" }),
+  (req: Request, res: Response, next: express.NextFunction) => {
+    const ct = req.headers["content-type"] || "";
+    if (ct.includes("multipart/form-data")) {
+      return chunkUpload.single("chunk")(req, res, next);
+    }
+    return express.raw({ type: "*/*", limit: "12mb" })(req, res, next);
+  },
   (req: Request, res: Response) => {
     try {
       const { videoId } = req.params;
       const pending = pendingChunkUploads.get(videoId);
       if (!pending) {
-        return res.status(404).json({ error: "Upload session not found or expired. Please try importing again." });
+        return res
+          .status(404)
+          .json({ error: "Upload session not found or expired. Please try importing again." });
       }
-      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+      const buf: Buffer | undefined = req.file?.buffer || (Buffer.isBuffer(req.body) ? req.body : undefined);
+      if (!buf || buf.length === 0) {
         return res.status(400).json({ error: "Empty video chunk received." });
       }
-      if (pending.receivedBytes + req.body.length > 500 * 1024 * 1024) {
+      if (pending.receivedBytes + buf.length > 500 * 1024 * 1024) {
         return res.status(413).json({ error: "Video file exceeds the 500 MB maximum limit." });
       }
 
-      fs.appendFileSync(pending.inputPath, req.body);
-      pending.receivedBytes += req.body.length;
+      fs.appendFileSync(pending.inputPath, buf);
+      pending.receivedBytes += buf.length;
       return res.json({ ok: true, receivedBytes: pending.receivedBytes });
     } catch (err) {
       console.error("Chunk upload error:", err);
@@ -860,6 +874,41 @@ app.post("/api/dub/glossary/preview", async (req: Request, res: Response) => {
     console.error("Glossary preview TTS error:", err);
     return res.status(500).json({
       error: err instanceof Error ? err.message : "Failed to synthesize pronunciation preview.",
+    });
+  }
+});
+
+// 10. Re-synthesize & Audition a Single Subtitle Cue with Per-Cue Pitch / Rate
+app.post("/api/dub/cue-preview", async (req: Request, res: Response) => {
+  try {
+    const { videoId, cue, nextCueStartMs, settings } = req.body as {
+      videoId?: string;
+      cue?: SubtitleCue;
+      nextCueStartMs?: number | null;
+      settings?: DubbingSettings;
+    };
+
+    if (!videoId || !cue || !settings) {
+      return res.status(400).json({ error: "videoId, cue, and settings are required." });
+    }
+
+    const cuesDir = path.join(ensureVideoDir(videoId), "cues");
+    const synth = await synthesizeAndAlignCue(
+      cue,
+      typeof nextCueStartMs === "number" ? nextCueStartMs : null,
+      settings,
+      cuesDir
+    );
+
+    return res.json({
+      audioUrl: `/api/dub/cue-audio/${videoId}/${cue.index}?t=${Date.now()}`,
+      actualSpeechMs: synth.actualSpeechMs,
+      tempoApplied: synth.tempoApplied,
+    });
+  } catch (err) {
+    console.error("Single cue preview error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to preview subtitle cue.",
     });
   }
 });
