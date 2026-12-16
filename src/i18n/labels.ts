@@ -60,6 +60,16 @@ export const UI_COPY: Record<
     bgmMuted: string;
     trackOriginalBg: string;
     trackDubbedVoice: string;
+    timelineZoomLabel: string;
+    timelineFitView: string;
+    timelineZoomHint: string;
+    timelineSnapPlayhead: string;
+    timelineCueSelected: string;
+    timelineShiftCue: string;
+    timelineSetStart: string;
+    timelineSetEnd: string;
+    timelineApplyTiming: string;
+    timelineDragHint: string;
     settingsTitle: string;
     settingsSubtitle: string;
     targetLangLabel: string;
@@ -170,6 +180,16 @@ export const UI_COPY: Record<
     bgmMuted: "បិទសំឡេងដើមទាំងស្រុង (Mute Original)",
     trackOriginalBg: "ភ្លេង Background & Effect",
     trackDubbedVoice: "សំឡេង Dubbed ថ្មី",
+    timelineZoomLabel: "ពង្រីក",
+    timelineFitView: "សមល្មម (1x)",
+    timelineZoomHint: "Pinch ឬ Ctrl+Scroll ដើម្បីពង្រីក",
+    timelineSnapPlayhead: "រំកិលទៅ Playhead",
+    timelineCueSelected: "ឃ្លាដែលបានជ្រើស",
+    timelineShiftCue: "រំកិលឃ្លា",
+    timelineSetStart: "ចាប់ផ្តើមត្រង់ Playhead",
+    timelineSetEnd: "បញ្ចប់ត្រង់ Playhead",
+    timelineApplyTiming: "អនុវត្ត Timing & ផលិត MP4",
+    timelineDragHint: "អូសឃ្លា ឬគែមឆ្វេង/ស្តាំ ដើម្បីកែចន្លោះពេល",
     settingsTitle: "ការកំណត់ AI Dubber",
     settingsSubtitle: "កំណត់ភាសា សំឡេងស្វ័យប្រវត្តិ ការតម្រឹម Timing និងការរក្សាភ្លេង Background",
     targetLangLabel: "ភាសាសម្រាប់បកប្រែ និងបញ្ចូលសំឡេង",
@@ -279,6 +299,16 @@ export const UI_COPY: Record<
     bgmMuted: "Original Audio Muted (Voiceover Only)",
     trackOriginalBg: "Background Music & SFX",
     trackDubbedVoice: "Dubbed Voice Track",
+    timelineZoomLabel: "Zoom",
+    timelineFitView: "Fit (1x)",
+    timelineZoomHint: "Pinch or Ctrl+Scroll to zoom",
+    timelineSnapPlayhead: "Center playhead",
+    timelineCueSelected: "Selected cue",
+    timelineShiftCue: "Nudge",
+    timelineSetStart: "Start at playhead",
+    timelineSetEnd: "End at playhead",
+    timelineApplyTiming: "Apply Timing & Re-Render",
+    timelineDragHint: "Drag cue or edges for frame-accurate alignment",
     settingsTitle: "AI Dubber Settings",
     settingsSubtitle: "Configure target language, automatic zero-key voice, timing sync, and background stem mixing",
     targetLangLabel: "Target Dubbing Language",

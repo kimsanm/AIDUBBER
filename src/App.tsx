@@ -40,6 +40,17 @@ function formatDuration(ms: number): string {
   return `${m}:${String(s).padStart(2, "0")}`;
 }
 
+function formatSrtTimestamp(ms: number): string {
+  const clamped = Math.max(0, Math.round(ms));
+  const hours = Math.floor(clamped / 3600000);
+  const minutes = Math.floor((clamped % 3600000) / 60000);
+  const seconds = Math.floor((clamped % 60000) / 1000);
+  const millis = clamped % 1000;
+  return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}:${String(
+    seconds
+  ).padStart(2, "0")},${String(millis).padStart(3, "0")}`;
+}
+
 const GLOSSARY_STORAGE_KEY = "dubcraft_pronunciation_glossary_v1";
 
 function loadSavedGlossary(): PronunciationEntry[] {
@@ -70,6 +81,7 @@ export default function App() {
   const [previewMode, setPreviewMode] = useState<"original" | "dubbed">("original");
   const [showOverlaySubtitles, setShowOverlaySubtitles] = useState(true);
   const [currentTimeMs, setCurrentTimeMs] = useState(0);
+  const [hasTimingEdits, setHasTimingEdits] = useState(false);
   const [errorBanner, setErrorBanner] = useState<string | null>(null);
 
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -158,6 +170,7 @@ export default function App() {
     sseRef.current?.close();
     setJob(null);
     setCues([]);
+    setHasTimingEdits(false);
     setPreviewMode("original");
     setCurrentTimeMs(0);
 
@@ -183,6 +196,7 @@ export default function App() {
   const handleStart = async () => {
     if (!videoMeta || isRunning) return;
     setErrorBanner(null);
+    setHasTimingEdits(false);
     setPreviewMode("original");
 
     try {
@@ -219,6 +233,7 @@ export default function App() {
   const handleApplyRemix = async () => {
     if (!videoMeta || cues.length === 0 || isRunning) return;
     setErrorBanner(null);
+    setHasTimingEdits(false);
 
     try {
       const res = await fetch("/api/dub/remix", {
@@ -276,6 +291,23 @@ export default function App() {
   const handleUpdateCueText = (index: number, newTranslatedText: string) => {
     setCues((prev) =>
       prev.map((c) => (c.index === index ? { ...c, translatedText: newTranslatedText } : c))
+    );
+  };
+
+  const handleUpdateCueTiming = (index: number, startMs: number, endMs: number) => {
+    setHasTimingEdits(true);
+    setCues((prev) =>
+      prev.map((c) =>
+        c.index === index
+          ? {
+              ...c,
+              startMs,
+              endMs,
+              startTime: formatSrtTimestamp(startMs),
+              endTime: formatSrtTimestamp(endMs),
+            }
+          : c
+      )
     );
   };
 
@@ -651,7 +683,11 @@ export default function App() {
               cues={cues}
               audioMode={settings.audioMode}
               uiLanguage={settings.uiLanguage}
+              isBusy={Boolean(isRunning)}
+              hasTimingEdits={hasTimingEdits}
               onSeek={handleSeek}
+              onUpdateCueTiming={handleUpdateCueTiming}
+              onApplyTimingRemix={handleApplyRemix}
             />
 
             {/* Export & Download Bar */}
