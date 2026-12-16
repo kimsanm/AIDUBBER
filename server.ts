@@ -76,7 +76,7 @@ function registerProc(job: ActiveJob, proc: ChildProcess) {
   proc.on("error", () => job.activeProcs.delete(proc));
 }
 
-// 1. Upload & Analyze Video
+// 1. Upload & Analyze Video (single request for small files)
 app.post("/api/dub/upload", upload.single("video"), async (req: Request, res: Response) => {
   try {
     if (!req.file) {
@@ -96,6 +96,96 @@ app.post("/api/dub/upload", upload.single("video"), async (req: Request, res: Re
     console.error("Upload error:", err);
     return res.status(500).json({
       error: err instanceof Error ? err.message : "Failed to inspect uploaded video.",
+    });
+  }
+});
+
+// 1B. Chunked Upload for large video files (avoids Cloud Run / reverse-proxy single-request size limits)
+const pendingChunkUploads = new Map<
+  string,
+  { inputPath: string; filename: string; expectedSize: number; receivedBytes: number }
+>();
+
+app.post("/api/dub/upload/init", (req: Request, res: Response) => {
+  try {
+    const { filename, fileSize } = req.body as { filename?: string; fileSize?: number };
+    const safeName = typeof filename === "string" && filename.trim() ? filename.trim() : "video.mp4";
+    const size = Number(fileSize) || 0;
+    if (size > 500 * 1024 * 1024) {
+      return res.status(413).json({ error: "Video file exceeds the 500 MB maximum limit." });
+    }
+
+    const videoId = `vid_${crypto.randomBytes(6).toString("hex")}`;
+    const videoDir = ensureVideoDir(videoId);
+    const inputPath = path.join(videoDir, "input.mp4");
+    fs.writeFileSync(inputPath, Buffer.alloc(0));
+
+    pendingChunkUploads.set(videoId, {
+      inputPath,
+      filename: safeName,
+      expectedSize: size,
+      receivedBytes: 0,
+    });
+
+    return res.json({ videoId });
+  } catch (err) {
+    console.error("Chunked upload init error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to initialize video upload.",
+    });
+  }
+});
+
+app.post(
+  "/api/dub/upload/chunk/:videoId",
+  express.raw({ type: "application/octet-stream", limit: "12mb" }),
+  (req: Request, res: Response) => {
+    try {
+      const { videoId } = req.params;
+      const pending = pendingChunkUploads.get(videoId);
+      if (!pending) {
+        return res.status(404).json({ error: "Upload session not found or expired. Please try importing again." });
+      }
+      if (!Buffer.isBuffer(req.body) || req.body.length === 0) {
+        return res.status(400).json({ error: "Empty video chunk received." });
+      }
+      if (pending.receivedBytes + req.body.length > 500 * 1024 * 1024) {
+        return res.status(413).json({ error: "Video file exceeds the 500 MB maximum limit." });
+      }
+
+      fs.appendFileSync(pending.inputPath, req.body);
+      pending.receivedBytes += req.body.length;
+      return res.json({ ok: true, receivedBytes: pending.receivedBytes });
+    } catch (err) {
+      console.error("Chunk upload error:", err);
+      return res.status(500).json({
+        error: err instanceof Error ? err.message : "Failed to write video chunk.",
+      });
+    }
+  }
+);
+
+app.post("/api/dub/upload/complete/:videoId", async (req: Request, res: Response) => {
+  try {
+    const { videoId } = req.params;
+    const pending = pendingChunkUploads.get(videoId);
+    if (!pending) {
+      return res.status(404).json({ error: "Upload session not found. Please import the video again." });
+    }
+    pendingChunkUploads.delete(videoId);
+
+    const stat = fs.statSync(pending.inputPath);
+    if (stat.size === 0) {
+      return res.status(400).json({ error: "Uploaded video file is empty." });
+    }
+
+    const meta = await probeVideo(pending.inputPath, videoId, pending.filename, stat.size);
+    videos.set(videoId, { meta, inputPath: pending.inputPath });
+    return res.json(meta);
+  } catch (err) {
+    console.error("Chunked upload complete error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to analyze uploaded video.",
     });
   }
 });
@@ -161,7 +251,7 @@ async function runFullPipeline(job: ActiveJob, record: VideoRecord, settings: Du
     });
 
     await Promise.all([
-      extractAudioTrack(record.inputPath, mp3Path, signal, trackProc),
+      extractAudioTrack(record.inputPath, mp3Path, signal, trackProc, settings),
       settings.audioMode === "preserve_bgm"
         ? extractBackgroundStem(
             record.inputPath,
@@ -772,6 +862,24 @@ app.post("/api/dub/glossary/preview", async (req: Request, res: Response) => {
       error: err instanceof Error ? err.message : "Failed to synthesize pronunciation preview.",
     });
   }
+});
+
+// Guarantee all unknown /api/* routes return JSON instead of HTML
+app.all("/api/*", (_req: Request, res: Response) => {
+  return res.status(404).json({ error: "API endpoint not found." });
+});
+
+// Guarantee Express / Multer / body-parser errors on /api/* return JSON instead of HTML
+app.use((err: unknown, req: Request, res: Response, next: express.NextFunction) => {
+  if (req.path.startsWith("/api/")) {
+    const status =
+      typeof err === "object" && err !== null && "status" in err && typeof (err as { status: unknown }).status === "number"
+        ? (err as { status: number }).status
+        : 500;
+    const message = err instanceof Error ? err.message : "Unexpected server error.";
+    return res.status(status).json({ error: message });
+  }
+  return next(err);
 });
 
 // Vite Dev / Production Static Serving

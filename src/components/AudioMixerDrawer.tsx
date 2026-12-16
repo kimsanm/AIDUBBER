@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useMemo } from "react";
 import {
   X,
   Music2,
@@ -9,8 +9,13 @@ import {
   RotateCcw,
   RefreshCw,
   SlidersHorizontal,
+  Activity,
 } from "lucide-react";
-import { DEFAULT_SETTINGS, type DubbingSettings } from "../types/dubbing";
+import {
+  DEFAULT_SETTINGS,
+  type DubbingSettings,
+  type HumFilterMode,
+} from "../types/dubbing";
 import { UI_COPY } from "../i18n/labels";
 
 interface AudioMixerDrawerProps {
@@ -28,6 +33,14 @@ function gainToDb(gain: number, muted: boolean): string {
   const db = 20 * Math.log10(gain);
   const sign = db > 0.05 ? "+" : "";
   return `${sign}${db.toFixed(1)} dB`;
+}
+
+function formatHz(hz: number): string {
+  if (hz >= 1000) {
+    const khz = hz / 1000;
+    return `${khz % 1 === 0 ? khz.toFixed(0) : khz.toFixed(1)} kHz`;
+  }
+  return `${Math.round(hz)} Hz`;
 }
 
 const MIX_PRESETS: Array<{
@@ -97,6 +110,163 @@ const MIX_PRESETS: Array<{
     },
   },
 ];
+
+interface FrequencyResponseGraphProps {
+  highPassHz: number;
+  lowPassHz: number;
+  humFilter: HumFilterMode;
+  vocalBandBoost: number;
+  vocalBandLabel: string;
+}
+
+const FrequencyResponseGraph: React.FC<FrequencyResponseGraphProps> = ({
+  highPassHz,
+  lowPassHz,
+  humFilter,
+  vocalBandBoost,
+  vocalBandLabel,
+}) => {
+  const width = 340;
+  const height = 84;
+  const minLog = Math.log10(20);
+  const maxLog = Math.log10(16000);
+
+  const freqToX = (hz: number) =>
+    ((Math.log10(Math.max(20, Math.min(16000, hz))) - minLog) / (maxLog - minLog)) * width;
+
+  // Map dB (-24..+12) to Y (height-6..8)
+  const dbToY = (db: number) => {
+    const clamped = Math.max(-24, Math.min(12, db));
+    return 8 + ((12 - clamped) / 36) * (height - 16);
+  };
+
+  const { linePath, areaPath } = useMemo(() => {
+    const samples = 96;
+    const pts: Array<[number, number]> = [];
+    const hpActive = highPassHz > 25;
+    const lpActive = lowPassHz < 15500;
+    const humBase = humFilter === "50hz" ? 50 : humFilter === "60hz" ? 60 : 0;
+
+    for (let i = 0; i <= samples; i++) {
+      const ratio = i / samples;
+      const logF = minLog + ratio * (maxLog - minLog);
+      const f = Math.pow(10, logF);
+
+      let db = 0;
+
+      // 2nd-order Butterworth high-pass attenuation
+      if (hpActive) {
+        const r = highPassHz / f;
+        db += -10 * Math.log10(1 + Math.pow(r, 4));
+      }
+
+      // 2nd-order Butterworth low-pass attenuation
+      if (lpActive) {
+        const r = f / lowPassHz;
+        db += -10 * Math.log10(1 + Math.pow(r, 4));
+      }
+
+      // AC Hum fundamental + 2nd/3rd harmonic narrow notches
+      if (humBase > 0) {
+        const harmonics: Array<[number, number]> = [
+          [humBase, -22],
+          [humBase * 2, -14],
+          [humBase * 3, -8],
+        ];
+        for (const [hf, depth] of harmonics) {
+          const distOct = Math.log2(f / hf);
+          db += depth * Math.exp(-Math.pow(distOct / 0.085, 2));
+        }
+      }
+
+      // Vocal range isolation bell (centered ~1.6 kHz)
+      if (vocalBandBoost > 0) {
+        const distOct = Math.log2(f / 1400);
+        db += vocalBandBoost * 0.72 * Math.exp(-Math.pow(distOct / 1.15, 2));
+        if (vocalBandBoost >= 3) {
+          const rumbleOct = Math.log2(f / 120);
+          db -= Math.min(8, vocalBandBoost * 0.65) * Math.exp(-Math.pow(rumbleOct / 0.75, 2));
+        }
+      }
+
+      pts.push([Number((ratio * width).toFixed(1)), Number(dbToY(db).toFixed(1))]);
+    }
+
+    const line = pts.map(([x, y], idx) => `${idx === 0 ? "M" : "L"}${x} ${y}`).join(" ");
+    const area = `${line} L${width} ${height} L0 ${height} Z`;
+    return { linePath: line, areaPath: area };
+  }, [highPassHz, lowPassHz, humFilter, vocalBandBoost, minLog, maxLog]);
+
+  const vocalStartX = freqToX(300);
+  const vocalEndX = freqToX(3400);
+  const zeroY = dbToY(0);
+
+  return (
+    <div className="rounded-lg bg-[#080B10] border border-slate-800/90 p-2.5 space-y-1.5">
+      <svg
+        viewBox={`0 0 ${width} ${height}`}
+        className="w-full h-[76px] overflow-hidden"
+        role="img"
+        aria-label="Frequency filter response curve"
+      >
+        {/* Vocal band reference highlight (300 Hz - 3.4 kHz) */}
+        <rect
+          x={vocalStartX}
+          y={0}
+          width={vocalEndX - vocalStartX}
+          height={height}
+          className="fill-emerald-500/8"
+        />
+        <text
+          x={(vocalStartX + vocalEndX) / 2}
+          y={13}
+          textAnchor="middle"
+          className="fill-emerald-400/70 text-[8px] font-sans"
+        >
+          {vocalBandLabel}
+        </text>
+
+        {/* Subtle frequency vertical gridlines */}
+        {[50, 200, 1000, 3400, 10000].map((hz) => (
+          <line
+            key={hz}
+            x1={freqToX(hz)}
+            y1={0}
+            x2={freqToX(hz)}
+            y2={height}
+            className="stroke-slate-800/80"
+            strokeWidth={1}
+          />
+        ))}
+
+        {/* 0 dB reference line */}
+        <line
+          x1={0}
+          y1={zeroY}
+          x2={width}
+          y2={zeroY}
+          className="stroke-slate-700/80"
+          strokeDasharray="3 3"
+          strokeWidth={1}
+        />
+
+        {/* Passband shaded area & EQ response curve */}
+        <path d={areaPath} className="fill-blue-500/15" />
+        <path d={linePath} fill="none" className="stroke-blue-400" strokeWidth={2} />
+      </svg>
+
+      {/* Log-scale Frequency Axis */}
+      <div className="flex items-center justify-between text-[10px] font-mono tabular-nums text-slate-500 px-0.5">
+        <span>20Hz</span>
+        <span>100Hz</span>
+        <span>500Hz</span>
+        <span>2kHz</span>
+        <span>8kHz</span>
+        <span>16kHz</span>
+      </div>
+    </div>
+  );
+};
 
 interface ChannelStripProps {
   title: string;
@@ -258,6 +428,55 @@ export const AudioMixerDrawer: React.FC<AudioMixerDrawerProps> = ({
   if (!open) return null;
 
   const isOriginalMuted = settings.audioMode === "mute_original";
+  const highPassHz = settings.highPassHz ?? DEFAULT_SETTINGS.highPassHz;
+  const lowPassHz = settings.lowPassHz ?? DEFAULT_SETTINGS.lowPassHz;
+  const humFilter = settings.humFilter ?? DEFAULT_SETTINGS.humFilter;
+  const vocalBandBoost = settings.vocalBandBoost ?? DEFAULT_SETTINGS.vocalBandBoost;
+
+  const hasActiveFrequencyFilter =
+    highPassHz > 25 || lowPassHz < 15500 || humFilter !== "off" || vocalBandBoost > 0;
+
+  const filterPresets: Array<{
+    id: string;
+    label: string;
+    highPassHz: number;
+    lowPassHz: number;
+    humFilter: HumFilterMode;
+    vocalBandBoost: number;
+  }> = [
+    {
+      id: "flat",
+      label: t.filterPresetFlat,
+      highPassHz: 20,
+      lowPassHz: 16000,
+      humFilter: "off",
+      vocalBandBoost: 0,
+    },
+    {
+      id: "vocal",
+      label: t.filterPresetVocal,
+      highPassHz: 220,
+      lowPassHz: 3600,
+      humFilter: "off",
+      vocalBandBoost: 6,
+    },
+    {
+      id: "dehum",
+      label: t.filterPresetDeHum,
+      highPassHz: 85,
+      lowPassHz: 16000,
+      humFilter: "50hz",
+      vocalBandBoost: 0,
+    },
+    {
+      id: "clean",
+      label: t.filterPresetClean,
+      highPassHz: 100,
+      lowPassHz: 7200,
+      humFilter: "50hz",
+      vocalBandBoost: 4,
+    },
+  ];
 
   const handleSolo = (channel: "bgm" | "sfx" | "voice") => {
     const alreadySoloed =
@@ -288,6 +507,10 @@ export const AudioMixerDrawer: React.FC<AudioMixerDrawerProps> = ({
       sfxMuted: false,
       voiceMuted: false,
       duckingRatio: DEFAULT_SETTINGS.duckingRatio,
+      highPassHz: DEFAULT_SETTINGS.highPassHz,
+      lowPassHz: DEFAULT_SETTINGS.lowPassHz,
+      humFilter: DEFAULT_SETTINGS.humFilter,
+      vocalBandBoost: DEFAULT_SETTINGS.vocalBandBoost,
     });
   };
 
@@ -444,6 +667,173 @@ export const AudioMixerDrawer: React.FC<AudioMixerDrawerProps> = ({
               onToggleMute={() => onChange({ ...settings, voiceMuted: !settings.voiceMuted })}
               onSolo={() => handleSolo("voice")}
             />
+          </div>
+
+          {/* Pre-TTS Frequency Filter & Hum Reduction Rack */}
+          <div className="p-4 rounded-xl bg-[#0B0E14] border border-slate-800 space-y-3.5">
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <div className="text-xs font-semibold text-slate-100 flex items-center gap-1.5">
+                  <Activity className="w-3.5 h-3.5 text-blue-400 shrink-0" />
+                  <span>{t.filterSectionTitle}</span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-1 leading-relaxed">
+                  {t.filterSectionDesc}
+                </p>
+              </div>
+              {hasActiveFrequencyFilter && (
+                <button
+                  type="button"
+                  onClick={() =>
+                    onChange({
+                      ...settings,
+                      highPassHz: 20,
+                      lowPassHz: 16000,
+                      humFilter: "off",
+                      vocalBandBoost: 0,
+                    })
+                  }
+                  className="text-[11px] text-slate-400 hover:text-slate-100 underline underline-offset-2 shrink-0"
+                >
+                  {t.resetVoiceTuning}
+                </button>
+              )}
+            </div>
+
+            {/* Live Frequency Response Curve */}
+            <FrequencyResponseGraph
+              highPassHz={highPassHz}
+              lowPassHz={lowPassHz}
+              humFilter={humFilter}
+              vocalBandBoost={vocalBandBoost}
+              vocalBandLabel={t.filterVocalBandTag}
+            />
+
+            {/* Quick EQ Presets */}
+            <div className="grid grid-cols-2 gap-1.5">
+              {filterPresets.map((fp) => {
+                const isSelected =
+                  highPassHz === fp.highPassHz &&
+                  lowPassHz === fp.lowPassHz &&
+                  humFilter === fp.humFilter &&
+                  vocalBandBoost === fp.vocalBandBoost;
+                return (
+                  <button
+                    key={fp.id}
+                    type="button"
+                    onClick={() =>
+                      onChange({
+                        ...settings,
+                        highPassHz: fp.highPassHz,
+                        lowPassHz: fp.lowPassHz,
+                        humFilter: fp.humFilter,
+                        vocalBandBoost: fp.vocalBandBoost,
+                      })
+                    }
+                    className={`px-2.5 py-1.5 text-[11px] font-medium rounded-md border transition-colors text-left truncate ${
+                      isSelected
+                        ? "bg-blue-500/15 border-blue-500/80 text-blue-200"
+                        : "bg-[#121722] border-slate-800 text-slate-300 hover:border-slate-700"
+                    }`}
+                  >
+                    {fp.label}
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* High-Pass & Low-Pass Cutoff Sliders */}
+            <div className="space-y-3 pt-1">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.filterHighPassLabel}</span>
+                  <span className="font-mono tabular-nums text-blue-400">
+                    {highPassHz <= 25 ? "Off" : formatHz(highPassHz)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={t.filterHighPassLabel}
+                  min={20}
+                  max={400}
+                  step={5}
+                  value={highPassHz}
+                  onChange={(e) =>
+                    onChange({ ...settings, highPassHz: Number(e.target.value) })
+                  }
+                  className="w-full accent-blue-500 cursor-pointer"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.filterLowPassLabel}</span>
+                  <span className="font-mono tabular-nums text-blue-400">
+                    {lowPassHz >= 15500 ? "Off" : formatHz(lowPassHz)}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={t.filterLowPassLabel}
+                  min={2500}
+                  max={16000}
+                  step={100}
+                  value={lowPassHz}
+                  onChange={(e) =>
+                    onChange({ ...settings, lowPassHz: Number(e.target.value) })
+                  }
+                  className="w-full accent-blue-500 cursor-pointer"
+                />
+              </div>
+
+              <div className="space-y-1">
+                <div className="flex items-center justify-between text-[11px]">
+                  <span className="text-slate-300">{t.filterVocalIsoLabel}</span>
+                  <span className="font-mono tabular-nums text-emerald-400">
+                    {vocalBandBoost <= 0 ? "Off" : `+${vocalBandBoost} dB`}
+                  </span>
+                </div>
+                <input
+                  type="range"
+                  aria-label={t.filterVocalIsoLabel}
+                  min={0}
+                  max={12}
+                  step={1}
+                  value={vocalBandBoost}
+                  onChange={(e) =>
+                    onChange({ ...settings, vocalBandBoost: Number(e.target.value) })
+                  }
+                  className="w-full accent-emerald-500 cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* AC Hum Notch Filter Toggle */}
+            <div className="space-y-1.5 pt-1 border-t border-slate-800/80">
+              <div className="text-[11px] font-medium text-slate-300">{t.filterHumLabel}</div>
+              <div className="grid grid-cols-3 gap-1 p-1 bg-[#121722] border border-slate-800 rounded-lg">
+                {(
+                  [
+                    { id: "off" as HumFilterMode, label: t.filterHumOff },
+                    { id: "50hz" as HumFilterMode, label: t.filterHum50 },
+                    { id: "60hz" as HumFilterMode, label: t.filterHum60 },
+                  ] as const
+                ).map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onChange({ ...settings, humFilter: opt.id })}
+                    className={`px-2 py-1.5 text-[11px] font-medium rounded-md transition-colors truncate ${
+                      humFilter === opt.id
+                        ? "bg-blue-600 text-white"
+                        : "text-slate-400 hover:text-slate-200"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
 
           {/* Sidechain Auto-Ducking Control */}

@@ -11,6 +11,8 @@ export type VoiceEffectPreset =
   | "telephone"
   | "cinematic_echo";
 
+export type HumFilterMode = "off" | "50hz" | "60hz";
+
 export type DubbingStage =
   | "idle"
   | "uploaded"
@@ -53,6 +55,10 @@ export interface DubbingSettings {
   sfxMuted: boolean;
   voiceMuted: boolean;
   duckingRatio: number; // 1.0 (off) to 8.0 (strong sidechain ducking)
+  highPassHz: number; // 20 (off) to 400 Hz low-cut filter
+  lowPassHz: number; // 2500 to 16000 (off) Hz high-cut filter
+  humFilter: HumFilterMode; // 50Hz / 60Hz AC hum notch reduction
+  vocalBandBoost: number; // 0 to 12 dB vocal range isolation before transcription/TTS
   pronunciationGlossary: PronunciationEntry[];
 }
 
@@ -209,5 +215,9 @@ export const DEFAULT_SETTINGS: DubbingSettings = {
   sfxMuted: false,
   voiceMuted: false,
   duckingRatio: 5.0,
+  highPassHz: 20,
+  lowPassHz: 16000,
+  humFilter: "off",
+  vocalBandBoost: 0,
   pronunciationGlossary: [],
 };

@@ -27,6 +27,7 @@ import { SettingsModal } from "./components/SettingsModal";
 import { AudioMixerDrawer } from "./components/AudioMixerDrawer";
 import { TimelineTrack } from "./components/TimelineTrack";
 import { SubtitleInspector } from "./components/SubtitleInspector";
+import { fetchApiJson } from "./utils/api";
 
 function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`;
@@ -74,6 +75,7 @@ export default function App() {
 
   const [videoMeta, setVideoMeta] = useState<VideoMetadata | null>(null);
   const [uploading, setUploading] = useState(false);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
   const [dragOver, setDragOver] = useState(false);
 
   const [job, setJob] = useState<DubJobSnapshot | null>(null);
@@ -167,6 +169,7 @@ export default function App() {
   const handleVideoFile = async (file: File) => {
     setErrorBanner(null);
     setUploading(true);
+    setUploadProgress(0);
     sseRef.current?.close();
     setJob(null);
     setCues([]);
@@ -175,21 +178,65 @@ export default function App() {
     setCurrentTimeMs(0);
 
     try {
-      const formData = new FormData();
-      formData.append("video", file);
-      const res = await fetch("/api/dub/upload", {
-        method: "POST",
-        body: formData,
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to import video.");
+      const CHUNK_SIZE = 4 * 1024 * 1024; // 4 MB chunks stay safely below Cloud Run's 32 MB request limit
+
+      if (file.size <= CHUNK_SIZE) {
+        const formData = new FormData();
+        formData.append("video", file);
+        const data = await fetchApiJson<VideoMetadata>(
+          "/api/dub/upload",
+          { method: "POST", body: formData },
+          "Failed to import video."
+        );
+        setUploadProgress(100);
+        setVideoMeta(data);
+      } else {
+        const initData = await fetchApiJson<{ videoId: string }>(
+          "/api/dub/upload/init",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: file.name, fileSize: file.size }),
+          },
+          "Failed to initialize video upload."
+        );
+
+        const totalChunks = Math.ceil(file.size / CHUNK_SIZE);
+        for (let i = 0; i < totalChunks; i++) {
+          const start = i * CHUNK_SIZE;
+          const end = Math.min(file.size, start + CHUNK_SIZE);
+          const chunk = file.slice(start, end);
+
+          await fetchApiJson<{ ok: boolean }>(
+            `/api/dub/upload/chunk/${initData.videoId}?index=${i}`,
+            {
+              method: "POST",
+              headers: { "Content-Type": "application/octet-stream" },
+              body: chunk,
+            },
+            `Failed to upload video chunk ${i + 1} of ${totalChunks}.`,
+            2
+          );
+          setUploadProgress(Math.min(95, Math.round(((i + 1) / totalChunks) * 95)));
+        }
+
+        const meta = await fetchApiJson<VideoMetadata>(
+          `/api/dub/upload/complete/${initData.videoId}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ filename: file.name, fileSize: file.size }),
+          },
+          "Failed to inspect uploaded video."
+        );
+        setUploadProgress(100);
+        setVideoMeta(meta);
       }
-      setVideoMeta(data as VideoMetadata);
     } catch (err) {
       setErrorBanner(err instanceof Error ? err.message : "Failed to import video.");
     } finally {
       setUploading(false);
+      setUploadProgress(null);
     }
   };
 
@@ -200,15 +247,15 @@ export default function App() {
     setPreviewMode("original");
 
     try {
-      const res = await fetch("/api/dub/start", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ videoId: videoMeta.videoId, settings }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to start dubbing pipeline.");
-      }
+      const data = await fetchApiJson<{ jobId: string; snapshot: DubJobSnapshot }>(
+        "/api/dub/start",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ videoId: videoMeta.videoId, settings }),
+        },
+        "Failed to start dubbing pipeline."
+      );
       setJob(data.snapshot);
       attachJobStream(data.jobId);
     } catch (err) {
@@ -219,8 +266,12 @@ export default function App() {
   const handleStop = async () => {
     if (!job?.jobId) return;
     try {
-      const res = await fetch(`/api/dub/stop/${job.jobId}`, { method: "POST" });
-      const data = await res.json();
+      const data = await fetchApiJson<{ snapshot?: DubJobSnapshot }>(
+        `/api/dub/stop/${job.jobId}`,
+        { method: "POST" },
+        "Failed to stop job.",
+        0
+      );
       if (data.snapshot) {
         setJob(data.snapshot);
       }
@@ -236,19 +287,19 @@ export default function App() {
     setHasTimingEdits(false);
 
     try {
-      const res = await fetch("/api/dub/remix", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          videoId: videoMeta.videoId,
-          cues,
-          settings,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to re-render MP4.");
-      }
+      const data = await fetchApiJson<{ jobId: string; snapshot: DubJobSnapshot }>(
+        "/api/dub/remix",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            videoId: videoMeta.videoId,
+            cues,
+            settings,
+          }),
+        },
+        "Failed to re-render MP4."
+      );
       setJob(data.snapshot);
       attachJobStream(data.jobId);
     } catch (err) {
@@ -261,19 +312,19 @@ export default function App() {
     setErrorBanner(null);
 
     try {
-      const res = await fetch("/api/dub/remix-audio", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          videoId: videoMeta.videoId,
-          cues,
-          settings,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to apply audio mix.");
-      }
+      const data = await fetchApiJson<{ jobId: string; snapshot: DubJobSnapshot }>(
+        "/api/dub/remix-audio",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            videoId: videoMeta.videoId,
+            cues,
+            settings,
+          }),
+        },
+        "Failed to apply audio mix."
+      );
       setJob(data.snapshot);
       attachJobStream(data.jobId);
     } catch (err) {
@@ -418,7 +469,7 @@ export default function App() {
               ) : (
                 <Upload className="w-4 h-4 text-blue-400" />
               )}
-              {t.importVideo}
+              {uploading && uploadProgress !== null ? `${t.importVideo} (${uploadProgress}%)` : t.importVideo}
             </button>
 
             <button

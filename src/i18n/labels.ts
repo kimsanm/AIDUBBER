@@ -117,6 +117,20 @@ export const UI_COPY: Record<
     mixerApplyRender: string;
     mixerDone: string;
     mixerMutedHint: string;
+    filterSectionTitle: string;
+    filterSectionDesc: string;
+    filterPresetFlat: string;
+    filterPresetVocal: string;
+    filterPresetDeHum: string;
+    filterPresetClean: string;
+    filterHighPassLabel: string;
+    filterLowPassLabel: string;
+    filterVocalIsoLabel: string;
+    filterHumLabel: string;
+    filterHumOff: string;
+    filterHum50: string;
+    filterHum60: string;
+    filterVocalBandTag: string;
     uiLangLabel: string;
     saveClose: string;
     noApiKeyBadge: string;
@@ -237,6 +251,20 @@ export const UI_COPY: Record<
     mixerApplyRender: "អនុវត្ត & ផលិត MP4 ឡើងវិញ",
     mixerDone: "រក្សាទុក & បិទ",
     mixerMutedHint: "បើកមុខងារ «រក្សាភ្លេង Background» ដើម្បីប្រើកម្រិត BGM & SFX",
+    filterSectionTitle: "តម្រងប្រេកង់ & កាត់សំឡេងរំខាន (Pre-TTS EQ)",
+    filterSectionDesc: "ញែកជួរសំឡេងមនុស្សនិយាយ ឬកាត់សំឡេងងំ/សំឡេងរំខានមុនពេលបំប្លែង SRT & TTS",
+    filterPresetFlat: "ធម្មតា (Off)",
+    filterPresetVocal: "ញែកសំឡេងនិយាយ",
+    filterPresetDeHum: "កាត់សំឡេងងំ (Hum)",
+    filterPresetClean: "សំអាតការសន្ទនា",
+    filterHighPassLabel: "កាត់សំឡេងបាសទាប (High-Pass)",
+    filterLowPassLabel: "កាត់សំឡេងស្រួច/ខ្សៀវ (Low-Pass)",
+    filterVocalIsoLabel: "បង្កើនជួរសំឡេងនិយាយ (300Hz–3.4kHz)",
+    filterHumLabel: "កាត់សំឡេងងំភ្លើង AC (Hum Notch)",
+    filterHumOff: "បិទ",
+    filterHum50: "50 Hz (អាស៊ី/អឺរ៉ុប)",
+    filterHum60: "60 Hz (អាមេរិក)",
+    filterVocalBandTag: "ជួរសំឡេងមនុស្ស",
     uiLangLabel: "ភាសាកម្មវិធី (Interface)",
     saveClose: "រក្សាទុកការកំណត់",
     noApiKeyBadge: "ស្វ័យប្រវត្តិ · មិនប្រើ API Key",
@@ -356,6 +384,20 @@ export const UI_COPY: Record<
     mixerApplyRender: "Apply Mix & Re-Render MP4",
     mixerDone: "Save & Close",
     mixerMutedHint: "Switch to Preserve Music & SFX mode to activate BGM & SFX channels",
+    filterSectionTitle: "Frequency Filter & Pre-TTS Cleanup",
+    filterSectionDesc: "Isolate vocal ranges or notch out background AC hum before transcription & TTS synthesis",
+    filterPresetFlat: "Flat (Off)",
+    filterPresetVocal: "Isolate Vocals",
+    filterPresetDeHum: "De-Hum",
+    filterPresetClean: "Clean Speech",
+    filterHighPassLabel: "High-Pass (Cut Rumble)",
+    filterLowPassLabel: "Low-Pass (Cut Hiss)",
+    filterVocalIsoLabel: "Vocal Range Isolation (300Hz–3.4kHz)",
+    filterHumLabel: "AC Hum Notch Filter",
+    filterHumOff: "Off",
+    filterHum50: "50 Hz (Asia/EU)",
+    filterHum60: "60 Hz (US)",
+    filterVocalBandTag: "Vocal Band",
     uiLangLabel: "Interface Language",
     saveClose: "Save Settings",
     noApiKeyBadge: "Automatic · No API Key Needed",

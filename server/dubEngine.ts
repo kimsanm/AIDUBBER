@@ -367,18 +367,68 @@ export function buildSrtString(cues: SubtitleCue[], field: "originalText" | "tra
     .join("\n\n");
 }
 
+export function buildFrequencyFilterChain(
+  settings: DubbingSettings | undefined,
+  target: "pre_tts_dialogue" | "bgm_stem"
+): string[] {
+  if (!settings) return [];
+  const filters: string[] = [];
+
+  const hp = Math.max(20, Math.min(400, Number(settings.highPassHz ?? 20)));
+  if (hp > 25) {
+    filters.push(`highpass=f=${Math.round(hp)}`);
+  }
+
+  const lp = Math.max(2500, Math.min(16000, Number(settings.lowPassHz ?? 16000)));
+  if (target === "pre_tts_dialogue") {
+    // Extracted dialogue is resampled to 16kHz (Nyquist 8kHz), so apply lowpass below 7.6kHz
+    if (lp < 7600) {
+      filters.push(`lowpass=f=${Math.round(lp)}`);
+    }
+  } else if (lp < 15500) {
+    filters.push(`lowpass=f=${Math.round(lp)}`);
+  }
+
+  if (settings.humFilter === "50hz" || settings.humFilter === "60hz") {
+    const f0 = settings.humFilter === "50hz" ? 50 : 60;
+    filters.push(
+      `equalizer=f=${f0}:width_type=q:width=12:g=-28`,
+      `equalizer=f=${f0 * 2}:width_type=q:width=12:g=-18`,
+      `equalizer=f=${f0 * 3}:width_type=q:width=12:g=-10`
+    );
+  }
+
+  if (target === "pre_tts_dialogue") {
+    const vocalBoost = Math.max(0, Math.min(12, Number(settings.vocalBandBoost ?? 0)));
+    if (vocalBoost > 0.25) {
+      filters.push(
+        `equalizer=f=1600:width_type=h:width=2200:g=${(vocalBoost * 0.65).toFixed(1)}`
+      );
+      if (vocalBoost >= 3) {
+        filters.push(
+          `equalizer=f=120:width_type=h:width=140:g=-${Math.min(10, vocalBoost).toFixed(1)}`
+        );
+      }
+    }
+  }
+
+  return filters;
+}
+
 export async function extractAudioTrack(
   videoPath: string,
   outMp3Path: string,
   signal?: AbortSignal,
-  registerProc?: (p: ChildProcess) => void
+  registerProc?: (p: ChildProcess) => void,
+  settings?: DubbingSettings
 ): Promise<void> {
-  await runProcess(
-    "ffmpeg",
-    ["-y", "-i", videoPath, "-vn", "-ac", "1", "-ar", "16000", "-b:a", "64k", outMp3Path],
-    signal,
-    registerProc
-  );
+  const preFilters = buildFrequencyFilterChain(settings, "pre_tts_dialogue");
+  const args = ["-y", "-i", videoPath, "-vn"];
+  if (preFilters.length > 0) {
+    args.push("-af", preFilters.join(","));
+  }
+  args.push("-ac", "1", "-ar", "16000", "-b:a", "64k", outMp3Path);
+  await runProcess("ffmpeg", args, signal, registerProc);
 }
 
 export async function extractBackgroundStem(
@@ -762,8 +812,11 @@ ${sampleLines}`;
     3
   );
 
-  const rawJson = interaction.output_text?.trim() || "[]";
-  const parsed = JSON.parse(rawJson) as Array<{
+  const rawJson = (interaction.output_text ?? "[]")
+    .replace(/^```(?:json)?\s*/i, "")
+    .replace(/\s*```$/i, "")
+    .trim();
+  const parsed = JSON.parse(rawJson || "[]") as Array<{
     term?: string;
     phonetic?: string;
     category?: string;
@@ -1295,11 +1348,13 @@ export async function mixAndRenderMp4(
     // Split preserved non-dialogue stem into warm musical bed (BGM) and crisp transient/ambient effects (SFX),
     // apply individual gain sliders, apply voice effect DSP preset, then optional sidechain auto-ducking
     const useDucking = duckRatio > 1.1 && effectiveVoiceVol > 0.005;
+    const bgFreqFilters = buildFrequencyFilterChain(settings, "bgm_stem");
+    const bgFreqSuffix = bgFreqFilters.length > 0 ? `,${bgFreqFilters.join(",")}` : "";
     const filterParts = [
       `[1:a]asplit=2[bgsrc][sfxsrc]`,
       `[bgsrc]lowpass=f=2200,volume=${effectiveBgmVol.toFixed(3)}[bgm]`,
       `[sfxsrc]highpass=f=2200,volume=${effectiveSfxVol.toFixed(3)}[sfx]`,
-      `[bgm][sfx]amix=inputs=2:duration=first:normalize=0[bgbed]`,
+      `[bgm][sfx]amix=inputs=2:duration=first:normalize=0${bgFreqSuffix}[bgbed]`,
     ];
 
     if (useDucking) {

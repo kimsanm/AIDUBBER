@@ -23,6 +23,7 @@ import type {
   UILanguage,
 } from "../types/dubbing";
 import { UI_COPY } from "../i18n/labels";
+import { fetchApiJson, parseApiJson } from "../utils/api";
 
 interface SubtitleInspectorProps {
   videoId: string | null;
@@ -260,18 +261,26 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
     setGlossaryNotice(null);
 
     try {
-      const res = await fetch("/api/dub/glossary/suggest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          term: cleanTerm,
-          targetLanguage: settings.targetLanguage,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to generate phonetic suggestion.");
-      }
+      const data = await fetchApiJson<{
+        suggestions?: Array<{
+          term?: string;
+          phonetic?: string;
+          category?: PronunciationCategory;
+          caseSensitive?: boolean;
+          notes?: string;
+        }>;
+      }>(
+        "/api/dub/glossary/suggest",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            term: cleanTerm,
+            targetLanguage: settings.targetLanguage,
+          }),
+        },
+        "Failed to generate phonetic suggestion."
+      );
       const first = Array.isArray(data.suggestions) ? data.suggestions[0] : null;
       if (first?.phonetic) {
         setPhoneticInput(first.phonetic);
@@ -296,19 +305,27 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
     setGlossaryNotice(null);
 
     try {
-      const res = await fetch("/api/dub/glossary/suggest", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          cues,
-          targetLanguage: settings.targetLanguage,
-          existingTerms: glossary.map((g) => g.term),
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data.error || "Failed to scan subtitles with AI.");
-      }
+      const data = await fetchApiJson<{
+        suggestions?: Array<{
+          term?: string;
+          phonetic?: string;
+          category?: PronunciationCategory;
+          caseSensitive?: boolean;
+          notes?: string;
+        }>;
+      }>(
+        "/api/dub/glossary/suggest",
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            cues,
+            targetLanguage: settings.targetLanguage,
+            existingTerms: glossary.map((g) => g.term),
+          }),
+        },
+        "Failed to scan subtitles with AI."
+      );
 
       const suggestions = Array.isArray(data.suggestions) ? data.suggestions : [];
       if (suggestions.length === 0) {
@@ -372,9 +389,10 @@ export const SubtitleInspector: React.FC<SubtitleInspectorProps> = ({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ text, settings }),
       });
-      if (!res.ok) {
-        const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to preview pronunciation.");
+      const contentType = res.headers.get("content-type") || "";
+      if (!res.ok || !contentType.startsWith("audio/")) {
+        await parseApiJson(res, "Failed to preview pronunciation.");
+        throw new Error("Failed to preview pronunciation.");
       }
 
       const blob = await res.blob();
