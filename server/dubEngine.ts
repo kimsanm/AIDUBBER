@@ -713,6 +713,122 @@ ${JSON.stringify(payload, null, 2)}`,
   }));
 }
 
+export async function translateCuesBatch(params: {
+  cues: SubtitleCue[];
+  targetLanguages: Array<{ code: string; nameEn: string }>;
+  glossary?: PronunciationEntry[];
+  signal?: AbortSignal;
+}): Promise<{
+  results: Record<string, Array<{ index: number; translatedText: string }>>;
+  errors: Record<string, string>;
+}> {
+  const { cues, targetLanguages, glossary, signal } = params;
+  if (cues.length === 0 || targetLanguages.length === 0) {
+    return { results: {}, errors: {} };
+  }
+
+  const ai = getAiClient();
+  const payload = cues.map((c) => ({
+    index: c.index,
+    durationSec: Number(((c.endMs - c.startMs) / 1000).toFixed(2)),
+    text: c.originalText,
+  }));
+
+  const activeGlossaryTerms = (glossary || [])
+    .filter((g) => g.enabled && g.term.trim().length > 0)
+    .map((g) => g.term.trim());
+
+  const glossaryRule =
+    activeGlossaryTerms.length > 0
+      ? `\n4. Preserve these exact brand names/acronyms unchanged in the translated text (do not translate or transliterate them) so the pronunciation glossary voices them cleanly: ${activeGlossaryTerms.join(", ")}.`
+      : "";
+
+  const results: Record<string, Array<{ index: number; translatedText: string }>> = {};
+  const errors: Record<string, string> = {};
+
+  const translateSingleLang = async (lang: { code: string; nameEn: string }) => {
+    if (signal?.aborted) throw new Error("ABORTED_BY_USER");
+
+    const prompt = `Translate the following subtitle dialogue lines into ${lang.nameEn} (language code: ${lang.code}).
+Important dubbing rules:
+1. Keep the meaning accurate and natural for spoken voiceover/dubbing.
+2. Match the spoken length closely to each cue's durationSec so the dubbed voice stays synchronized with the video timing.
+3. Return every cue index in the exact same order.${glossaryRule}
+
+Cues:
+${JSON.stringify(payload, null, 2)}`;
+
+    try {
+      const interaction = await withGeminiRetry(
+        () =>
+          ai.interactions.create({
+            model: "gemini-4-hydrogen",
+            input: prompt,
+            system_instruction:
+              "You are an expert audiovisual dubbing translator. Produce natural, concise spoken translations suitable for voiceover synchronization.",
+            generation_config: { thinking_level: "low" },
+            store: false,
+            response_format: {
+              type: "text",
+              mime_type: "application/json",
+              schema: {
+                type: "array",
+                items: {
+                  type: "object",
+                  properties: {
+                    index: { type: "integer" },
+                    translatedText: { type: "string" },
+                  },
+                  required: ["index", "translatedText"],
+                },
+              },
+            },
+          }),
+        signal,
+        3
+      );
+
+      const rawJson = (interaction.output_text ?? "[]")
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      const parsed = JSON.parse(rawJson || "[]") as Array<{
+        index?: number;
+        translatedText?: string;
+      }>;
+
+      const byIndex = new Map<number, string>();
+      if (Array.isArray(parsed)) {
+        for (const item of parsed) {
+          if (typeof item.index === "number") {
+            byIndex.set(item.index, String(item.translatedText ?? "").trim());
+          }
+        }
+      }
+
+      results[lang.code] = cues.map((cue) => ({
+        index: cue.index,
+        translatedText: byIndex.get(cue.index) || cue.originalText,
+      }));
+    } catch (err) {
+      if (signal?.aborted || (err instanceof Error && err.message === "ABORTED_BY_USER")) {
+        throw err;
+      }
+      errors[lang.code] =
+        err instanceof Error ? err.message : `Failed to translate into ${lang.nameEn}.`;
+    }
+  };
+
+  // Run up to 3 target languages concurrently for fast side-by-side comparison without spiking quota
+  const concurrency = 3;
+  for (let i = 0; i < targetLanguages.length; i += concurrency) {
+    const batch = targetLanguages.slice(i, i + concurrency);
+    await Promise.all(batch.map((lang) => translateSingleLang(lang)));
+  }
+
+  return { results, errors };
+}
+
 export async function suggestPronunciationsWithAI(params: {
   term?: string;
   cues?: SubtitleCue[];

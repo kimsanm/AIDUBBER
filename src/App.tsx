@@ -12,6 +12,7 @@ import {
   Music2,
   FileText,
   SlidersHorizontal,
+  Languages,
 } from "lucide-react";
 import {
   DEFAULT_SETTINGS,
@@ -25,6 +26,7 @@ import {
 import { UI_COPY } from "./i18n/labels";
 import { SettingsModal } from "./components/SettingsModal";
 import { AudioMixerDrawer } from "./components/AudioMixerDrawer";
+import { BatchTranslationModal } from "./components/BatchTranslationModal";
 import { TimelineTrack } from "./components/TimelineTrack";
 import { SubtitleInspector } from "./components/SubtitleInspector";
 import { fetchApiJson } from "./utils/api";
@@ -72,6 +74,7 @@ export default function App() {
   }));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [mixerOpen, setMixerOpen] = useState(false);
+  const [batchPreviewOpen, setBatchPreviewOpen] = useState(false);
 
   const [videoMeta, setVideoMeta] = useState<VideoMetadata | null>(null);
   const [uploading, setUploading] = useState(false);
@@ -378,6 +381,58 @@ export default function App() {
     }));
   };
 
+  const handleCuesLoadedFromBatch = (loadedCues: SubtitleCue[]) => {
+    setCues(loadedCues);
+    setHasTimingEdits(false);
+  };
+
+  const handleApplyBatchLanguage = async (
+    langCode: string,
+    voiceId: string,
+    translationsByIndex: Record<number, string>,
+    renderImmediately: boolean
+  ) => {
+    const nextSettings: DubbingSettings = {
+      ...settings,
+      targetLanguage: langCode,
+      voiceId,
+    };
+    const nextCues: SubtitleCue[] = cues.map((cue) => ({
+      ...cue,
+      translatedText: translationsByIndex[cue.index] ?? cue.translatedText,
+      audioReady: false,
+    }));
+
+    setSettings(nextSettings);
+    setCues(nextCues);
+
+    if (renderImmediately && videoMeta && nextCues.length > 0 && !isRunning) {
+      setErrorBanner(null);
+      setHasTimingEdits(false);
+      try {
+        const data = await fetchApiJson<{ jobId: string; snapshot: DubJobSnapshot }>(
+          "/api/dub/remix",
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              videoId: videoMeta.videoId,
+              cues: nextCues,
+              settings: nextSettings,
+            }),
+          },
+          "Failed to render selected language to MP4."
+        );
+        setJob(data.snapshot);
+        attachJobStream(data.jobId);
+      } catch (err) {
+        setErrorBanner(
+          err instanceof Error ? err.message : "Failed to render selected language to MP4."
+        );
+      }
+    }
+  };
+
   const activeCue = useMemo(
     () => cues.find((c) => currentTimeMs >= c.startMs && currentTimeMs <= c.endMs) || null,
     [cues, currentTimeMs]
@@ -499,6 +554,16 @@ export default function App() {
             >
               <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
               {t.audioMixerBtn}
+            </button>
+
+            <button
+              type="button"
+              disabled={isRunning}
+              onClick={() => setBatchPreviewOpen(true)}
+              className="px-4 py-2 text-sm font-medium bg-[#161C28] hover:bg-slate-800 border border-slate-700/80 text-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0 flex items-center gap-2 disabled:opacity-50"
+            >
+              <Languages className="w-4 h-4 text-blue-400" />
+              {t.batchCompareBtn}
             </button>
 
             <button
@@ -867,6 +932,19 @@ export default function App() {
         onChange={setSettings}
         onApplyMix={handleApplyAudioMix}
         onClose={() => setMixerOpen(false)}
+      />
+
+      {/* Side-by-Side Multi-Language Batch Translation Preview */}
+      <BatchTranslationModal
+        open={batchPreviewOpen}
+        videoMeta={videoMeta}
+        cues={cues}
+        settings={settings}
+        isBusy={Boolean(isRunning)}
+        onClose={() => setBatchPreviewOpen(false)}
+        onSeek={handleSeek}
+        onCuesLoaded={handleCuesLoadedFromBatch}
+        onApplyLanguage={handleApplyBatchLanguage}
       />
     </div>
   );

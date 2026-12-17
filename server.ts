@@ -26,6 +26,7 @@ import {
   synthesizeGlossaryPreview,
   transcribeAudioToCues,
   translateCues,
+  translateCuesBatch,
 } from "./server/dubEngine.ts";
 
 const app = express();
@@ -909,6 +910,97 @@ app.post("/api/dub/cue-preview", async (req: Request, res: Response) => {
     console.error("Single cue preview error:", err);
     return res.status(500).json({
       error: err instanceof Error ? err.message : "Failed to preview subtitle cue.",
+    });
+  }
+});
+
+// 11. Pre-Render SRT Extraction (transcribe cues without running TTS or MP4 render)
+app.post("/api/dub/extract-srt", async (req: Request, res: Response) => {
+  try {
+    const { videoId, settings } = req.body as {
+      videoId?: string;
+      settings?: DubbingSettings;
+    };
+
+    if (!videoId) {
+      return res.status(400).json({ error: "videoId is required." });
+    }
+    const record = videos.get(videoId);
+    if (!record) {
+      return res.status(404).json({ error: "Imported video not found. Please upload the video again." });
+    }
+    if (!record.meta.hasAudio) {
+      return res.status(400).json({ error: "The imported video does not contain an audio track to transcribe." });
+    }
+
+    const videoDir = ensureVideoDir(videoId);
+    const mp3Path = path.join(videoDir, "extracted_audio.mp3");
+
+    await extractAudioTrack(record.inputPath, mp3Path, undefined, undefined, settings);
+    const cues = await transcribeAudioToCues(
+      mp3Path,
+      record.meta.durationMs,
+      settings?.sourceLanguage || "auto"
+    );
+
+    if (cues.length === 0) {
+      return res.status(400).json({ error: "No spoken dialogue was detected in the imported video." });
+    }
+
+    const originalSrt = buildSrtString(cues, "originalText");
+    return res.json({ cues, originalSrt });
+  } catch (err) {
+    console.error("Pre-render SRT extract error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to extract SRT subtitles from video.",
+    });
+  }
+});
+
+// 12. Batch Multi-Language Translation Preview (side-by-side comparison before rendering)
+app.post("/api/dub/batch-translate", async (req: Request, res: Response) => {
+  try {
+    const { cues, targetLanguages, glossary } = req.body as {
+      cues?: SubtitleCue[];
+      targetLanguages?: string[];
+      glossary?: DubbingSettings["pronunciationGlossary"];
+    };
+
+    if (!Array.isArray(cues) || cues.length === 0) {
+      return res.status(400).json({ error: "Subtitle cues are required for batch translation." });
+    }
+    if (!Array.isArray(targetLanguages) || targetLanguages.length === 0) {
+      return res.status(400).json({ error: "Select at least one target language to preview." });
+    }
+
+    const uniqueCodes = Array.from(
+      new Set(targetLanguages.filter((c): c is string => typeof c === "string" && c.trim().length > 0))
+    ).slice(0, 6);
+
+    const resolvedLangs = uniqueCodes.map((code) => {
+      const found = TARGET_LANGUAGES.find((l) => l.code === code);
+      return {
+        code,
+        nameEn: found?.nameEn || code,
+      };
+    });
+
+    const batch = await translateCuesBatch({
+      cues,
+      targetLanguages: resolvedLangs,
+      glossary,
+    });
+
+    if (Object.keys(batch.results).length === 0 && Object.keys(batch.errors).length > 0) {
+      const firstErr = Object.values(batch.errors)[0];
+      return res.status(502).json({ error: firstErr || "Batch translation failed." });
+    }
+
+    return res.json(batch);
+  } catch (err) {
+    console.error("Batch translate error:", err);
+    return res.status(500).json({
+      error: err instanceof Error ? err.message : "Failed to translate cues across target languages.",
     });
   }
 });

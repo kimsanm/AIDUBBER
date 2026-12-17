@@ -138,6 +138,35 @@ export const UI_COPY: Record<
     uiLangLabel: string;
     saveClose: string;
     noApiKeyBadge: string;
+    batchCompareBtn: string;
+    batchTitle: string;
+    batchSubtitle: string;
+    batchSelectLangs: string;
+    batchRunBtn: string;
+    batchRunning: string;
+    batchExtractBtn: string;
+    batchExtracting: string;
+    batchPasteToggle: string;
+    batchPastePlaceholder: string;
+    batchLoadPastedBtn: string;
+    batchSearchPlaceholder: string;
+    batchWarningsOnly: string;
+    batchColSource: string;
+    batchFitOk: string;
+    batchFitTight: string;
+    batchFitOver: string;
+    batchUseLanguage: string;
+    batchRenderLanguage: string;
+    batchDownloadSrt: string;
+    batchAuditionLine: string;
+    batchActiveTag: string;
+    batchEmptyTitle: string;
+    batchEmptyNoVideo: string;
+    batchEmptyWithVideo: string;
+    batchNoMatches: string;
+    batchAppliedToast: string;
+    batchSelectPrompt: string;
+    batchClose: string;
   }
 > = {
   km: {
@@ -276,6 +305,35 @@ export const UI_COPY: Record<
     uiLangLabel: "ភាសាកម្មវិធី (Interface)",
     saveClose: "រក្សាទុកការកំណត់",
     noApiKeyBadge: "ស្វ័យប្រវត្តិ · មិនប្រើ API Key",
+    batchCompareBtn: "ប្រៀបធៀបភាសា",
+    batchTitle: "ប្រៀបធៀបការបកប្រែច្រើនភាសាព្រមគ្នា (Batch Translation Preview)",
+    batchSubtitle: "ប្រៀបធៀបឃ្លាបកប្រែ ការតម្រឹមចន្លោះពេល និងស្តាប់សំឡេងសាកល្បងជាច្រើនភាសា មុនពេលផលិត MP4",
+    batchSelectLangs: "ជ្រើសរើសភាសាដើម្បីប្រៀបធៀប (អតិបរមា ៥)",
+    batchRunBtn: "បកប្រែភាសាដែលបានជ្រើស",
+    batchRunning: "កំពុងបកប្រែ...",
+    batchExtractBtn: "ទាញយក SRT ពីវីដេអូ (មុន Render)",
+    batchExtracting: "កំពុងទាញយក SRT...",
+    batchPasteToggle: "បញ្ចូលអត្ថបទ SRT",
+    batchPastePlaceholder: "បិទភ្ជាប់អត្ថបទ SRT ឬឃ្លាមួយជួរៗ នៅទីនេះ...",
+    batchLoadPastedBtn: "ផ្ទុកឃ្លាអត្ថបទ",
+    batchSearchPlaceholder: "ស្វែងរកឃ្លា ឬការបកប្រែ...",
+    batchWarningsOnly: "បង្ហាញតែឃ្លាដែលវែងជាងចន្លោះពេល",
+    batchColSource: "អត្ថបទដើម",
+    batchFitOk: "សមល្មម",
+    batchFitTight: "តឹងបន្តិច",
+    batchFitOver: "វែងពេក",
+    batchUseLanguage: "ជ្រើសយកភាសានេះ",
+    batchRenderLanguage: "ផលិត MP4",
+    batchDownloadSrt: "ទាញយក .SRT",
+    batchAuditionLine: "ស្តាប់សាកល្បងសំឡេង",
+    batchActiveTag: "កំពុងប្រើ",
+    batchEmptyTitle: "មិនទាន់មានឃ្លាអត្ថបទ SRT សម្រាប់ប្រៀបធៀបទេ",
+    batchEmptyNoVideo: "សូមនាំចូលវីដេអូ ឬបិទភ្ជាប់អត្ថបទ SRT ខាងក្រោម ដើម្បីប្រៀបធៀបការបកប្រែច្រើនភាសាព្រមគ្នា។",
+    batchEmptyWithVideo: "ទាញយកអត្ថបទ SRT ពីវីដេអូជាមុនសិន ដើម្បីប្រៀបធៀបការបកប្រែជាច្រើនភាសាមុនពេលផលិត MP4។",
+    batchNoMatches: "រកមិនឃើញឃ្លាដែលត្រូវនឹងការស្វែងរកទេ។",
+    batchAppliedToast: "បានអនុវត្តការបកប្រែទៅក្នុង Subtitle Editor",
+    batchSelectPrompt: "ចុច «បកប្រែភាសាដែលបានជ្រើស» ដើម្បីមើលការប្រៀបធៀប",
+    batchClose: "បិទ",
   },
   en: {
     navStudio: "Studio",
@@ -413,5 +471,34 @@ export const UI_COPY: Record<
     uiLangLabel: "Interface Language",
     saveClose: "Save Settings",
     noApiKeyBadge: "Automatic · No API Key Needed",
+    batchCompareBtn: "Compare Languages",
+    batchTitle: "Batch Translation Preview",
+    batchSubtitle: "Compare translations, timing fit, and voice auditioning across multiple target languages before rendering MP4",
+    batchSelectLangs: "Target Languages to Compare (up to 5)",
+    batchRunBtn: "Translate Selected",
+    batchRunning: "Translating...",
+    batchExtractBtn: "Extract SRT from Video",
+    batchExtracting: "Extracting SRT...",
+    batchPasteToggle: "Paste SRT",
+    batchPastePlaceholder: "Paste .SRT subtitles or one dialogue line per row...",
+    batchLoadPastedBtn: "Load Cues",
+    batchSearchPlaceholder: "Filter cues or translations...",
+    batchWarningsOnly: "Timing risks only",
+    batchColSource: "Source Dialogue",
+    batchFitOk: "Fit",
+    batchFitTight: "Tight",
+    batchFitOver: "Over",
+    batchUseLanguage: "Use in Editor",
+    batchRenderLanguage: "Render MP4",
+    batchDownloadSrt: ".SRT",
+    batchAuditionLine: "Audition voice",
+    batchActiveTag: "Active",
+    batchEmptyTitle: "No subtitle cues loaded yet",
+    batchEmptyNoVideo: "Import a video or paste SRT lines below to compare multiple target languages side-by-side.",
+    batchEmptyWithVideo: "Extract SRT dialogue from your imported video first, then preview translations across multiple languages before rendering.",
+    batchNoMatches: "No cues match your current filter.",
+    batchAppliedToast: "Applied translation to Subtitle Editor",
+    batchSelectPrompt: "Click Translate Selected to preview side-by-side",
+    batchClose: "Close",
   },
 };

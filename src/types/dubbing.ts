@@ -105,6 +105,16 @@ export interface DubJobSnapshot {
   error?: string;
 }
 
+export interface BatchTranslationCueItem {
+  index: number;
+  translatedText: string;
+}
+
+export interface BatchTranslationResponse {
+  results: Record<string, BatchTranslationCueItem[]>;
+  errors?: Record<string, string>;
+}
+
 export interface LanguageOption {
   code: string;
   nameEn: string;
