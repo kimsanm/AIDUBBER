@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: aidubber-api
+    runtime: docker
+    plan: starter
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: SERVE_FRONTEND
+        value: "false"
+      - key: DUB_STORAGE_DIR
+        value: /var/data/dubcraft-studio
+      - key: GEMINI_API_KEY
+        sync: false
+    disk:
+      name: aidubber-data
+      mountPath: /var/data
+      sizeGB: 20
